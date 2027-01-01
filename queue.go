@@ -205,11 +205,17 @@ func (t *Task[T]) Wait(ctx context.Context) (T, error) {
 	var zero T
 	if ctx == nil {
 		<-t.entry.done
-		return t.result, t.entry.finalErr()
+		if t.entry.finalStatus() != StatusFulfilled {
+			return zero, t.entry.finalErr()
+		}
+		return t.result, nil
 	}
 	select {
 	case <-t.entry.done:
-		return t.result, t.entry.finalErr()
+		if t.entry.finalStatus() != StatusFulfilled {
+			return zero, t.entry.finalErr()
+		}
+		return t.result, nil
 	case <-ctx.Done():
 		return zero, context.Cause(ctx)
 	}
@@ -276,32 +282,25 @@ func Add[T any](q *Queue, fn func(ctx context.Context) (T, error), opts ...TaskO
 		queue: q,
 		entry: e,
 	}
-	e.run = func(ctx context.Context) error {
+	e.run = func(ctx context.Context) (func(), error) {
 		res, err := fn(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		task.result = res
-		return nil
+		return func() {
+			task.result = res
+		}, nil
 	}
 
 	q.mu.Lock()
 	if q.closed {
-		e.status = StatusRejected
-		e.err = ErrQueueClosed
-		e.settled = true
-		e.finishedAt = now
-		close(e.done)
+		e.settleImmediate(StatusRejected, ErrQueueClosed, now)
 		q.mu.Unlock()
 		return task
 	}
 
 	if cfg.ctx != nil && cfg.ctx.Err() != nil {
-		e.status = StatusCanceled
-		e.err = context.Cause(cfg.ctx)
-		e.settled = true
-		e.finishedAt = now
-		close(e.done)
+		e.settleImmediate(StatusCanceled, context.Cause(cfg.ctx), now)
 		q.mu.Unlock()
 		return task
 	}
@@ -315,11 +314,7 @@ func Add[T any](q *Queue, fn func(ctx context.Context) (T, error), opts ...TaskO
 	}
 
 	if policy == ConflictIgnore && len(q.conflicts[conflictKey]) > 0 {
-		e.status = StatusRejected
-		e.err = &TaskIgnoredError{Name: cfg.name, Key: cfg.key}
-		e.settled = true
-		e.finishedAt = now
-		close(e.done)
+		e.settleImmediate(StatusRejected, &TaskIgnoredError{Name: cfg.name, Key: cfg.key}, now)
 		q.mu.Unlock()
 		return task
 	}
@@ -688,6 +683,7 @@ func (q *Queue) execute(
 	var (
 		status = StatusFulfilled
 		runErr error
+		commit func()
 	)
 
 	//nolint:contextcheck // starts independent queued tasks using each task's own taskCtx
@@ -711,6 +707,9 @@ func (q *Queue) execute(
 		now := time.Now()
 		q.mu.Lock()
 		if !e.settled {
+			if status == StatusFulfilled && commit != nil {
+				commit()
+			}
 			q.settleEntryLocked(e, status, runErr, now)
 		}
 		q.runningCount--
@@ -721,7 +720,8 @@ func (q *Queue) execute(
 		notifyListeners(snap, listeners)
 	}()
 
-	err := e.run(runCtx)
+	var err error
+	commit, err = e.run(runCtx)
 	if err != nil {
 		status = StatusRejected
 		runErr = err
@@ -868,12 +868,24 @@ type entry struct {
 	taskCtx      context.Context
 	timeout      time.Duration
 	hasTimeout   bool
-	run          func(ctx context.Context) error
+	run          func(ctx context.Context) (func(), error)
 	cancelFn     context.CancelCauseFunc
 	stopCtxWatch func() bool
 
 	finalSt     atomic.Int64
 	finalErrVal atomic.Pointer[error]
+}
+
+func (e *entry) settleImmediate(status Status, err error, now time.Time) {
+	e.status = status
+	e.err = err
+	e.settled = true
+	e.finishedAt = now
+	e.finalSt.Store(int64(status))
+	if err != nil {
+		e.finalErrVal.Store(&err)
+	}
+	close(e.done)
 }
 
 func newSettledEntry(id string, cfg *taskConfig, now time.Time, status Status, err error) *entry {
