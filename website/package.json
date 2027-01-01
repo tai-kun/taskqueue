@@ -1,0 +1,14 @@
+{
+  "name": "taskqueue-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "blume dev",
+    "build": "blume build",
+    "validate": "blume validate --strict"
+  },
+  "devDependencies": {
+    "@tai-kun/blume-integrations": "0.0.3",
+    "blume": "2.3.2"
+  }
+}

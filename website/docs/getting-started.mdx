@@ -1,0 +1,77 @@
+---
+title: クイックスタート
+description: Queue の作成、タスクの投入、待機、キャンセル分離、グレースフルシャットダウンの基本例。
+---
+
+## 基本的な使い方
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/tai-kun/taskqueue"
+)
+
+func main() {
+	q := taskqueue.New(
+		taskqueue.WithConcurrency(2),
+		taskqueue.WithDefaultTimeout(5*time.Second),
+	)
+
+	t := taskqueue.Add(q, func(ctx context.Context) (string, error) {
+		return "done", nil
+	}, taskqueue.WithName("fetch"), taskqueue.WithPriority(10))
+
+	val, err := t.Wait(context.Background())
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(val)
+}
+```
+
+## 待機と実行のキャンセル分離
+
+`Task.Wait(ctx)` に渡す `ctx` は待機だけを中断します。タスク自体を止めるには `Task.Cancel(cause)` または `WithTaskContext(ctx)` を使います。
+
+```go
+waitCtx, cancelWait := context.WithTimeout(context.Background(), 50*time.Millisecond)
+defer cancelWait()
+
+// waitCtx が期限切れでもタスク自体は実行を継続する
+val, err := t.Wait(waitCtx)
+if err != nil {
+	// 必要に応じてタスク実行自体をキャンセル
+	t.Cancel(nil)
+}
+_ = val
+```
+
+## 衝突ポリシー
+
+同一 `Key`（未指定なら `Name`）のアクティブタスク（`queued` / `running`）に対する重複制御です。`Key` と `Name` の両方が空の場合は常に `ConflictAllow` として扱われます。
+
+```go
+q := taskqueue.New(
+	taskqueue.WithConcurrency(1),
+	taskqueue.WithDefaultConflictPolicy(taskqueue.ConflictReplace),
+)
+
+// 先行タスクは ErrTaskCanceled でキャンセルされ、新しいタスクに置き換わる
+_ = taskqueue.Add(q, work, taskqueue.WithKey("sync-user-1"))
+_ = taskqueue.Add(q, work, taskqueue.WithKey("sync-user-1"))
+```
+
+## グレースフルシャットダウン
+
+`Drain(ctx)` は `Close()` で新規投入を `ErrQueueClosed` で拒否しつつ、呼び出し時点でアクティブな全タスクの完了を待ちます。
+
+```go
+summary, err := q.Drain(shutdownCtx)
+fmt.Printf("total=%d fulfilled=%d rejected=%d canceled=%d err=%v\n",
+	summary.Total, summary.Fulfilled, summary.Rejected, summary.Canceled, err)
+```

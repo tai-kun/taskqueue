@@ -1,0 +1,56 @@
+---
+title: API リファレンス
+description: taskqueue パッケージの全公開エラー、型、オプション、Queue および Task メソッド。
+---
+
+## エラー
+
+すべてのエラーは `errors.Is` / `errors.As` に対応します。
+
+- `ErrTaskCanceled` / `ErrQueueClosed` / `ErrTaskIgnored` / `ErrTaskTimeout` / `ErrTaskPanicked` / `ErrInvalidOption`
+- `TaskTimeoutError{Timeout time.Duration}` — `Unwrap()` は `ErrTaskTimeout`
+- `TaskIgnoredError{Name, Key string}` — `Unwrap()` は `ErrTaskIgnored`
+- `PanicError{Value any, Stack []byte}` — `Unwrap()` は `ErrTaskPanicked`
+
+## 状態とポリシー
+
+- `Status`: `StatusQueued`, `StatusRunning`, `StatusFulfilled`, `StatusRejected`, `StatusCanceled`（`String() string` 付き）
+- `ConflictPolicy`: `ConflictAllow`（既定）, `ConflictReplace`, `ConflictIgnore`
+
+## Queue オプション (`New`)
+
+- `WithConcurrency(n int)` — 0 以下は無制限
+- `WithAutoStart(enabled bool)` — 既定 `true`、`false` で一時停止状態開始
+- `WithMaxHistory(n int)` — 既定 `0`、完了順追い出しで直近 `n` 件を `Snapshot.Tasks` に保持
+- `WithDefaultTimeout(d time.Duration)` — 実行開始時点からの既定タイムアウト
+- `WithDefaultConflictPolicy(p ConflictPolicy)` — 既定の衝突ポリシー
+
+## タスクオプション (`Add`)
+
+- `WithKey(key string)` — 衝突判定・マッチャー用キー
+- `WithName(name string)` — 衝突判定フォールバック・マッチャー用名前
+- `WithPriority(p int)` — 大きいほど優先、同値は FIFO
+- `WithTaskContext(ctx context.Context)` — タスク実行自体のキャンセル元
+- `WithTimeout(d time.Duration)` — タスク個別タイムアウト（明示 `0` は実行前に `*TaskTimeoutError` でキャンセル）
+- `WithConflictPolicy(p ConflictPolicy)` — キュー既定を上書き
+
+## Queue 操作・観測
+
+- `Add[T any](q *Queue, fn func(ctx context.Context) (T, error), opts ...TaskOption) *Task[T]`
+- `q.SetConcurrency(n int)` / `q.Pause()` / `q.Resume()` / `q.Close()` / `q.Reopen()` / `q.Drain(ctx)`
+- `q.Cancel(matcher Matcher, cause error) int` / `q.CancelAll(cause error) int` / `q.ClearQueue(cause error) int`
+- `q.Wait(ctx, matcher) (WaitSummary, error)` / `q.WaitAll(ctx) (WaitSummary, error)`
+- `q.Snapshot() Snapshot` — `Tasks`, `QueuedCount`, `RunningCount`, `Paused`, `Closed`, `Idle`
+- `q.Subscribe(listener func(Snapshot)) (unsubscribe func())`
+
+## Task ハンドル (`*Task[T]`)
+
+- `t.ID() string` — キュー間で一意な連番 ID
+- `t.Info() TaskInfo` — 現在状態のスナップショット
+- `t.Wait(ctx context.Context) (T, error)` — 待機のみキャンセル可能
+- `t.Cancel(cause error) bool` — タスク実行自体をキャンセル（`cause == nil` なら `ErrTaskCanceled`）
+
+## マッチャー
+
+- `type Matcher func(TaskInfo) bool`
+- `MatchKey(key string)` / `MatchName(name string)` / `MatchRegexp(re *regexp.Regexp)` / `MatchFunc(fn func(TaskInfo) bool)`

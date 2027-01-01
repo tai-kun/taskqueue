@@ -1,0 +1,77 @@
+---
+title: Getting Started
+description: Basic usage examples for creating queues, adding tasks, separating cancellation, and graceful shutdown.
+---
+
+## Basic Usage
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/tai-kun/taskqueue"
+)
+
+func main() {
+	q := taskqueue.New(
+		taskqueue.WithConcurrency(2),
+		taskqueue.WithDefaultTimeout(5*time.Second),
+	)
+
+	t := taskqueue.Add(q, func(ctx context.Context) (string, error) {
+		return "done", nil
+	}, taskqueue.WithName("fetch"), taskqueue.WithPriority(10))
+
+	val, err := t.Wait(context.Background())
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(val)
+}
+```
+
+## Wait vs. Execution Cancellation
+
+The context passed to `Task.Wait(ctx)` only aborts that wait call. Use `Task.Cancel(cause)` or `WithTaskContext(ctx)` to cancel the task itself.
+
+```go
+waitCtx, cancelWait := context.WithTimeout(context.Background(), 50*time.Millisecond)
+defer cancelWait()
+
+// The task keeps running even if waitCtx expires
+val, err := t.Wait(waitCtx)
+if err != nil {
+	// Explicitly cancel task execution if desired
+	t.Cancel(nil)
+}
+_ = val
+```
+
+## Conflict Policies
+
+Conflicts match active (`queued` or `running`) tasks with the same `Key` (or `Name` when `Key` is empty). Tasks with both `Key` and `Name` empty always use `ConflictAllow`.
+
+```go
+q := taskqueue.New(
+	taskqueue.WithConcurrency(1),
+	taskqueue.WithDefaultConflictPolicy(taskqueue.ConflictReplace),
+)
+
+// The earlier task is canceled with ErrTaskCanceled and replaced by the new one
+_ = taskqueue.Add(q, work, taskqueue.WithKey("sync-user-1"))
+_ = taskqueue.Add(q, work, taskqueue.WithKey("sync-user-1"))
+```
+
+## Graceful Shutdown
+
+`Drain(ctx)` closes the queue (subsequent `Add` calls fail with `ErrQueueClosed`) and waits for all currently active tasks to settle.
+
+```go
+summary, err := q.Drain(shutdownCtx)
+fmt.Printf("total=%d fulfilled=%d rejected=%d canceled=%d err=%v\n",
+	summary.Total, summary.Fulfilled, summary.Rejected, summary.Canceled, err)
+```
