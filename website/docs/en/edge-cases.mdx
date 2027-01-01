@@ -1,0 +1,29 @@
+---
+title: Edge Cases & Guarantees
+description: Evaluation order for close, pre-canceled contexts, and conflicts, plus slot retention, timeouts, panic recovery, and subscription safety.
+---
+
+## Evaluation Order in `Add`
+
+1. If the queue is closed (`Close()`), `Add` immediately returns a task settled with `ErrQueueClosed`.
+2. If `WithTaskContext(ctx)` is already canceled, `Add` immediately returns a task settled with `context.Cause(ctx)` with no conflict-policy side effects.
+3. If both `Key` and `Name` are empty, the conflict policy is treated as `ConflictAllow`.
+4. Under `ConflictIgnore`, conflicting submissions return a task settled with `*TaskIgnoredError` without modifying the queue snapshot.
+5. Under `ConflictReplace`, conflicting active tasks are canceled with `ErrTaskCanceled` before enqueueing the new task.
+
+## Queued Cancellation & Running Slot Retention
+
+- **Queued cancellation**: Removes the task from the heap immediately and guarantees `fn` is never invoked.
+- **Running cancellation**: `Task.Wait` returns immediately with the cancel error and `StatusCanceled`, while the concurrency slot (`RunningCount`) stays held until `fn`'s goroutine actually returns.
+
+## Timeouts & Panic Recovery
+
+- Timeouts are measured from **execution start**, not submission time.
+- Passing `WithTimeout(0)` explicitly cancels the task with `*TaskTimeoutError` before invoking `fn`.
+- Panics inside `fn` are recovered into `*PanicError` with stack trace, and slots, timers, and contexts are always released.
+
+## Subscription Safety
+
+- Listeners are invoked outside the queue lock, so calling `Snapshot()` or `Add()` inside a listener will not deadlock.
+- Panics raised by a listener are recovered and isolated.
+- Calling `unsubscribe()` stops subsequent notifications.

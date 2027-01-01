@@ -6,5 +6,45 @@ golangci-lint = "2.15.0"
 "go:go.uber.org/nilaway/cmd/nilaway" = "0.0.0-20261123170355-271eb36a4349"
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.10.0"
 actionlint = "1.7.12"
+shellcheck = "0.12.0"
 gitleaks = "8.30.1"
+node = "24.24.0"
+pnpm = "12.31.0"
 
+[tasks.test]
+description = "Run unit tests with race detector"
+run = "go test -race ./..."
+
+[tasks.vet]
+description = "Run go vet"
+run = "go vet ./..."
+
+[tasks.lint]
+description = "Run golangci-lint"
+run = "golangci-lint run"
+
+[tasks.nilaway]
+description = "Run nilaway static analysis"
+run = "nilaway ./..."
+
+[tasks.declscope]
+description = "Run declscope analyzer"
+run = "declscope ./..."
+
+[tasks.vuln]
+description = "Run govulncheck"
+run = "govulncheck ./..."
+
+[tasks.mutate]
+description = "Run mutation testing with gremlins"
+run = "gremlins unleash ./..."
+
+[tasks.check]
+description = "Run all Go and repository checks"
+depends = ["test", "vet", "lint", "nilaway", "declscope", "vuln"]
+run = "actionlint && gitleaks dir ."
+
+[tasks."website:check"]
+description = "Validate and build the documentation website"
+dir = "website"
+run = "pnpm install --frozen-lockfile && pnpm exec blume validate --strict && pnpm run build"

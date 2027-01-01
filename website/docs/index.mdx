@@ -1,0 +1,29 @@
+---
+title: taskqueue
+description: Go 向けのインメモリ優先度付きタスクキュー。外部ランタイム依存ゼロで同時実行数制御・重複制御・キャンセル分離・タイムアウト・状態購読を提供します。
+---
+
+`github.com/tai-kun/taskqueue` は、Go の標準ライブラリのみで構築されたインメモリ優先度付きタスクキューです。
+
+## インストール
+
+```sh
+go get github.com/tai-kun/taskqueue
+```
+
+## 主な特徴
+
+- **ゼロ値利用可能**: `var q taskqueue.Queue` は無制限同時実行・自動開始でそのまま動作します。
+- **優先度付き FIFO**: バイナリヒープで `Priority` 降順、同優先度は投入順（FIFO）に実行します。
+- **動的同時実行数制御**: `SetConcurrency(n)` で実行中でも上限を増減できます。増加時は即起動し、減少時は実行中タスクを中断せず新規開始のみ抑制します。
+- **衝突ポリシー**: 同一 `Key`（未指定時は `Name`）のアクティブタスクに対し、`ConflictAllow` / `ConflictReplace` / `ConflictIgnore` を選択できます。
+- **待機と実行のキャンセル分離**: `Wait(ctx)` のキャンセルは待機のみを中断し、タスク実行自体は `Task.Cancel(cause)` や `WithTaskContext(ctx)` で制御します。
+- **スロット保持（Slot Retention）**: 実行中タスクがキャンセルされても、実行関数 `fn` が終了するまで同時実行スロットを解放しません。
+- **タイムアウトと panic 回復**: 実行開始時点から計測するタイムアウトと、`recover()` による `*PanicError` 変換を備えます。
+- **状態観測**: 不変コピーの `Snapshot()` と、ロック外通知・panic 隔離対応の `Subscribe()` を提供します。
+
+## 次のステップ
+
+- [クイックスタート](/getting-started) で基本操作とよく使うオプションを確認する
+- [API リファレンス](/api-reference) で全型・関数・メソッドを調べる
+- [エッジケースと設計契約](/edge-cases) でキャンセル・スロット保持・衝突順序の挙動を確認する

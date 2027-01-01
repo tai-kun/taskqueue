@@ -1,0 +1,29 @@
+---
+title: taskqueue
+description: An in-memory priority task queue for Go with zero runtime dependencies, concurrency control, conflict policies, cancellation separation, timeouts, and observability.
+---
+
+`github.com/tai-kun/taskqueue` is an in-memory priority task queue built exclusively with the Go standard library.
+
+## Installation
+
+```sh
+go get github.com/tai-kun/taskqueue
+```
+
+## Key Features
+
+- **Zero-value ready**: `var q taskqueue.Queue` works out of the box with unlimited concurrency and auto-start enabled.
+- **Priority FIFO scheduling**: Binary heap ordering by descending `Priority`, with FIFO ordering for ties.
+- **Dynamic concurrency**: `SetConcurrency(n)` adjusts limits at runtime; increasing starts queued tasks immediately, while decreasing never interrupts running tasks.
+- **Conflict policies**: `ConflictAllow`, `ConflictReplace`, or `ConflictIgnore` for active tasks sharing a `Key` (or `Name` fallback).
+- **Separated wait and execution cancellation**: Canceling `Wait(ctx)` only aborts waiting; task execution is canceled via `Task.Cancel(cause)` or `WithTaskContext(ctx)`.
+- **Slot retention**: Canceling a running task keeps its concurrency slot occupied until the executing goroutine actually returns.
+- **Timeouts and panic recovery**: Timeouts are measured from execution start, and panics are recovered into `*PanicError`.
+- **Observability**: Immutable `Snapshot()` copies and lock-free, panic-isolated `Subscribe()` notifications.
+
+## Next Steps
+
+- [Getting Started](/en/getting-started) for basic usage and common patterns
+- [API Reference](/en/api-reference) for every exported type, option, and method
+- [Edge Cases & Guarantees](/en/edge-cases) for cancellation, slot retention, and conflict ordering rules

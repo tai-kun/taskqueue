@@ -1,0 +1,56 @@
+---
+title: API Reference
+description: Complete reference of exported errors, types, options, Queue methods, and Task handles in taskqueue.
+---
+
+## Errors
+
+All errors support `errors.Is` and `errors.As`.
+
+- `ErrTaskCanceled`, `ErrQueueClosed`, `ErrTaskIgnored`, `ErrTaskTimeout`, `ErrTaskPanicked`, `ErrInvalidOption`
+- `TaskTimeoutError{Timeout time.Duration}` — `Unwrap()` returns `ErrTaskTimeout`
+- `TaskIgnoredError{Name, Key string}` — `Unwrap()` returns `ErrTaskIgnored`
+- `PanicError{Value any, Stack []byte}` — `Unwrap()` returns `ErrTaskPanicked`
+
+## Status & Conflict Policy
+
+- `Status`: `StatusQueued`, `StatusRunning`, `StatusFulfilled`, `StatusRejected`, `StatusCanceled` (with `String() string`)
+- `ConflictPolicy`: `ConflictAllow` (default), `ConflictReplace`, `ConflictIgnore`
+
+## Queue Options (`New`)
+
+- `WithConcurrency(n int)` — values `<= 0` mean unlimited
+- `WithAutoStart(enabled bool)` — default `true`; `false` starts paused
+- `WithMaxHistory(n int)` — default `0`; retains the most recent `n` completed tasks in `Snapshot.Tasks`
+- `WithDefaultTimeout(d time.Duration)` — default timeout measured from task start
+- `WithDefaultConflictPolicy(p ConflictPolicy)` — default conflict policy
+
+## Task Options (`Add`)
+
+- `WithKey(key string)` — conflict identifier and matcher key
+- `WithName(name string)` — fallback conflict identifier and matcher name
+- `WithPriority(p int)` — higher values run first; ties run FIFO
+- `WithTaskContext(ctx context.Context)` — cancellation source for the task execution itself
+- `WithTimeout(d time.Duration)` — per-task timeout (explicit `0` cancels with `*TaskTimeoutError` before running `fn`)
+- `WithConflictPolicy(p ConflictPolicy)` — overrides the queue default
+
+## Queue Methods
+
+- `Add[T any](q *Queue, fn func(ctx context.Context) (T, error), opts ...TaskOption) *Task[T]`
+- `q.SetConcurrency(n int)` / `q.Pause()` / `q.Resume()` / `q.Close()` / `q.Reopen()` / `q.Drain(ctx)`
+- `q.Cancel(matcher Matcher, cause error) int` / `q.CancelAll(cause error) int` / `q.ClearQueue(cause error) int`
+- `q.Wait(ctx, matcher) (WaitSummary, error)` / `q.WaitAll(ctx) (WaitSummary, error)`
+- `q.Snapshot() Snapshot` — `Tasks`, `QueuedCount`, `RunningCount`, `Paused`, `Closed`, `Idle`
+- `q.Subscribe(listener func(Snapshot)) (unsubscribe func())`
+
+## Task Handle (`*Task[T]`)
+
+- `t.ID() string` — globally unique sequential ID across queues
+- `t.Info() TaskInfo` — snapshot of current task metadata and status
+- `t.Wait(ctx context.Context) (T, error)` — wait cancellation only
+- `t.Cancel(cause error) bool` — cancels task execution (`ErrTaskCanceled` when `cause == nil`)
+
+## Matchers
+
+- `type Matcher func(TaskInfo) bool`
+- `MatchKey(key string)` / `MatchName(name string)` / `MatchRegexp(re *regexp.Regexp)` / `MatchFunc(fn func(TaskInfo) bool)`
