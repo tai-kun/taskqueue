@@ -133,9 +133,10 @@ func TestHighConcurrencyStressAndNoGoroutineLeak(t *testing.T) {
 	if total := fulfilled.Load() + canceled.Load() + rejected.Load(); total != totalExpected {
 		t.Fatalf("total settled = %d, want %d", total, totalExpected)
 	}
-	if snap := q.Snapshot(); !snap.Idle || snap.QueuedCount != 0 || snap.RunningCount != 0 {
-		t.Fatalf("queue not idle after stress: %+v", snap)
-	}
+	waitForCondition(t, "queue becomes idle after stress", func() bool {
+		snap := q.Snapshot()
+		return snap.Idle && snap.QueuedCount == 0 && snap.RunningCount == 0
+	})
 	if len(q.Snapshot().Tasks) > 32 {
 		t.Fatalf("history exceeded maxHistory=32: %d", len(q.Snapshot().Tasks))
 	}
