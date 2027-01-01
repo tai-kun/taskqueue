@@ -241,3 +241,9 @@ $RECYCLE.BIN/
 # End of https://www.toptal.com/developers/gitignore/api/linux,macos,windows,go,node
 
 .history/
+
+.blume/
+.blume-verify/
+.tmp/
+.temp/
+
