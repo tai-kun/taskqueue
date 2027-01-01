@@ -171,17 +171,20 @@ func TestCloseReopenAndDrain(t *testing.T) {
 	t.Run("Drain closes queue and waits for existing tasks", func(t *testing.T) {
 		// Arrange
 		q := taskqueue.New(taskqueue.WithConcurrency(2))
-		started := make(chan struct{})
+		started := make(chan struct{}, 2)
 		release := make(chan struct{})
 		taskqueue.Add(q, func(_ context.Context) (string, error) {
-			close(started)
+			started <- struct{}{}
 			<-release
 			return "ok", nil
 		})
 		taskqueue.Add(q, func(_ context.Context) (string, error) {
+			started <- struct{}{}
+			<-release
 			return "", errors.New("boom")
 		})
-		waitRecv(t, started, 2*time.Second, "task start")
+		waitRecv(t, started, 2*time.Second, "first task start")
+		waitRecv(t, started, 2*time.Second, "second task start")
 
 		drainDone := make(chan struct {
 			summary taskqueue.WaitSummary
