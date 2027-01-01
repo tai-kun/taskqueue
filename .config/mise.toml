@@ -1,0 +1,10 @@
+[tools]
+go = "1.27.5"
+golangci-lint = "2.15.0"
+"github:go-gremlins/gremlins" = "0.10.2"
+"go:github.com/mpyw/declscope/cmd/declscope" = "0.25.0"
+"go:go.uber.org/nilaway/cmd/nilaway" = "0.0.0-20261123170355-271eb36a4349"
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.10.0"
+actionlint = "1.7.12"
+gitleaks = "8.30.1"
+
